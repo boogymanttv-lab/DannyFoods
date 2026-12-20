@@ -1,13 +1,15 @@
 import { getDb } from "@/lib/db";
+import { addShopDays, shopClock } from "@/lib/shop-time";
+import { ORDER_SHOP_DAY } from "@/lib/shop-time-sql";
 import type { Order, OrderItem, OrderStatus, PaymentMethod } from "@/lib/types";
 
 const NOW_UTC = `to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')`;
 
 function generateOrderNumber(): string {
-  const now = new Date();
-  const y = now.getFullYear().toString().slice(2);
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
+  const [year, month, day] = shopClock(new Date()).dateKey.split("-");
+  const y = year.slice(2);
+  const m = month;
+  const d = day;
   const rand = Math.floor(1000 + Math.random() * 9000);
   return `DD-${y}${m}${d}-${rand}`;
 }
@@ -182,16 +184,16 @@ export async function listOrders(opts?: {
   }
   if (opts?.shopDay) {
     clauses.push(
-      "to_char((created_at::timestamp AT TIME ZONE 'UTC') AT TIME ZONE 'Europe/Sofia', 'YYYY-MM-DD') = @shopDay"
+      `${ORDER_SHOP_DAY} = @shopDay`
     );
     params.shopDay = opts.shopDay;
   }
   if (opts?.dateFrom) {
-    clauses.push("left(created_at, 10) >= @dateFrom");
+    clauses.push(`${ORDER_SHOP_DAY} >= @dateFrom`);
     params.dateFrom = opts.dateFrom;
   }
   if (opts?.dateTo) {
-    clauses.push("left(created_at, 10) <= @dateTo");
+    clauses.push(`${ORDER_SHOP_DAY} <= @dateTo`);
     params.dateTo = opts.dateTo;
   }
   const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
@@ -330,10 +332,10 @@ export async function updateOrderPayment(
 
 export async function getOrderStats() {
   const db = await getDb();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = shopClock(new Date()).dateKey;
   const todayOrders = (await db
     .prepare(
-      "SELECT COUNT(*) as cnt, COALESCE(SUM(total),0) as revenue FROM orders WHERE left(created_at, 10) = ? AND status != 'cancelled'"
+      `SELECT COUNT(*) as cnt, COALESCE(SUM(total),0) as revenue FROM orders WHERE ${ORDER_SHOP_DAY} = ? AND status != 'cancelled'`,
     )
     .get(today)) as { cnt: number; revenue: number };
   const totalOrders = (await db.prepare("SELECT COUNT(*) as cnt FROM orders").get()) as {
@@ -377,14 +379,13 @@ export async function getDailySales(
   days: number
 ): Promise<{ date: string; orders: number; revenue: number }[]> {
   const db = await getDb();
-  const cutoffDate = new Date();
-  cutoffDate.setUTCDate(cutoffDate.getUTCDate() - (days - 1));
-  const cutoff = cutoffDate.toISOString().slice(0, 10);
+  const today = shopClock(new Date()).dateKey;
+  const cutoff = addShopDays(today, -(days - 1));
   const rows = (await db
     .prepare(
-      `SELECT left(created_at, 10) as day, COUNT(*) as cnt, COALESCE(SUM(total),0) as revenue
+      `SELECT ${ORDER_SHOP_DAY} as day, COUNT(*) as cnt, COALESCE(SUM(total),0) as revenue
        FROM orders
-       WHERE status != 'cancelled' AND left(created_at, 10) >= @cutoff
+       WHERE status != 'cancelled' AND ${ORDER_SHOP_DAY} >= @cutoff
        GROUP BY day
        ORDER BY day ASC`
     )
@@ -392,11 +393,8 @@ export async function getDailySales(
   const byDay = new Map(rows.map((r) => [r.day, { orders: Number(r.cnt), revenue: Number(r.revenue) }]));
 
   const series: { date: string; orders: number; revenue: number }[] = [];
-  const today = new Date();
   for (let i = days - 1; i >= 0; i--) {
-    const d = new Date(today);
-    d.setUTCDate(d.getUTCDate() - i);
-    const key = d.toISOString().slice(0, 10);
+    const key = addShopDays(today, -i);
     const found = byDay.get(key);
     series.push({ date: key, orders: found?.orders ?? 0, revenue: found?.revenue ?? 0 });
   }

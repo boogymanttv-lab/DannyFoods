@@ -1,6 +1,8 @@
 import { Resend } from "resend";
 import type { Order, OrderItem } from "@/lib/types";
 import { formatPrice } from "@/lib/format";
+import { formatShopTimestamp } from "@/lib/shop-time";
+import { formatRequestedTime } from "@/lib/delivery-slots";
 import { applyTranslation, translateMany } from "@/lib/i18n/auto";
 
 type MailSettings = { resend_api_key: string; notification_from_email: string; site_name: string };
@@ -9,6 +11,8 @@ const MAIL_TEXT = {
   bg: {
     thanks: (name: string) => `Благодарим за поръчката, ${name}!`,
     orderNumber: "Номер на поръчка:",
+    received: "Получена на",
+    scheduled: "Желан час",
     subtotal: "Междинна сума",
     pickup: "Вземане от място",
     delivery: "Доставка",
@@ -26,6 +30,8 @@ const MAIL_TEXT = {
   en: {
     thanks: (name: string) => `Thank you for your order, ${name}!`,
     orderNumber: "Order number:",
+    received: "Received at",
+    scheduled: "Requested time",
     subtotal: "Subtotal",
     pickup: "Pickup",
     delivery: "Delivery",
@@ -104,6 +110,8 @@ export async function sendOrderConfirmationEmail(
         </table>
         <p style="color:#7a6f68;font-size:13px;">
           ${isPickup ? m.pickupNote : `${m.deliveryTo} ${order.address}${order.quarter ? ` — ${order.quarter}` : ""}`}
+          <br>${m.received} ${formatShopTimestamp(order.created_at, locale)}
+          ${order.requested_time ? `<br>${m.scheduled}: ${formatRequestedTime(order.requested_time, locale)}` : ""}
         </p>
       </div>
     `;

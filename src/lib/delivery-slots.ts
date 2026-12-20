@@ -15,38 +15,8 @@ function formatMinutes(mins: number): string {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
-export const SHOP_TZ = "Europe/Sofia";
-
-const WEEKDAYS: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
-
-const clockFormatter = new Intl.DateTimeFormat("en-US", {
-  timeZone: SHOP_TZ,
-  hourCycle: "h23",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-  weekday: "short",
-});
-
-// The server (Vercel) runs in UTC, so Date#getHours() would be 2-3 hours behind
-// Bulgaria. Always read the wall clock in the shop's timezone instead.
-export function shopClock(d: Date): { dateKey: string; minutes: number; weekday: number } {
-  const p: Record<string, string> = {};
-  for (const part of clockFormatter.formatToParts(d)) p[part.type] = part.value;
-  const hour = parseInt(p.hour, 10) % 24;
-  return {
-    dateKey: `${p.year}-${p.month}-${p.day}`,
-    minutes: hour * 60 + parseInt(p.minute, 10),
-    weekday: WEEKDAYS[p.weekday] ?? 0,
-  };
-}
-
-function addDaysToKey(key: string, n: number): string {
-  const [y, m, d] = key.split("-").map((x) => parseInt(x, 10));
-  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
-}
+export { SHOP_TZ, shopClock } from "@/lib/shop-time";
+import { addShopDays, shopClock, shopWallTime } from "@/lib/shop-time";
 
 function closingMinutes(closingTime: string): number {
   const m = toMinutes(closingTime);
@@ -72,7 +42,7 @@ export function generateDeliverySlots(
   let start = Math.floor(nowMinutes / 5) * 5 + 5;
   let key = clock.dateKey;
   if (start >= close) {
-    key = addDaysToKey(clock.dateKey, 1);
+    key = addShopDays(clock.dateKey, 1);
     start = open;
   } else if (start < open) {
     start = open;
@@ -85,6 +55,8 @@ export function generateDeliverySlots(
   const slots: DeliverySlot[] = [];
   for (let t = start; t < close; t += 5) {
     const time = formatMinutes(t);
+    const instant = shopWallTime(key, time);
+    if (instant === null || instant <= now.getTime()) continue;
     slots.push({ date: key, time, label: locale === "en" ? `${dayLabel}, ${time}` : `${dayLabel}, ${time} ч.` });
   }
   return slots;

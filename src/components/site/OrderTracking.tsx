@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { parseUtcTimestamp, shopWallTime } from "@/lib/shop-time";
 import dynamic from "next/dynamic";
 import { estimateLabel, estimateUpperMinutes } from "@/lib/delivery-estimate";
 import { useLocale, useT } from "@/lib/i18n/LocaleProvider";
@@ -46,7 +47,7 @@ function DeliveryCountdownRing({
   }, []);
 
   const totalMs = estimateUpperMinutes(estimate) * 60 * 1000;
-  const deadline = new Date(setAt.replace(" ", "T") + "Z").getTime() + totalMs;
+  const deadline = parseUtcTimestamp(setAt).getTime() + totalMs;
   const remainingMs = Math.max(0, deadline - now);
   const fraction = totalMs > 0 ? Math.min(1, Math.max(0, remainingMs / totalMs)) : 0;
 
@@ -97,10 +98,8 @@ function DeliveryCountdownRing({
 }
 
 function parseRequestedTime(requestedTime: string): number | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(requestedTime);
-  if (!match) return null;
-  const [, y, mo, d, hh, mm] = match;
-  return new Date(Number(y), Number(mo) - 1, Number(d), Number(hh), Number(mm)).getTime();
+  const match = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})$/.exec(requestedTime);
+  return match ? shopWallTime(match[1], match[2]) : null;
 }
 
 function PendingConfirmationRing() {

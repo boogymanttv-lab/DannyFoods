@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { formatPrice } from "@/lib/format";
 import { formatRequestedTime } from "@/lib/delivery-slots";
 import { SOS_PATTERN_MS, isAudioReady, playSosAlarm, unlockAudio } from "@/lib/notify-sound";
-import { shopClock } from "@/lib/delivery-slots";
+import { shopClock, formatShopTimestamp, parseUtcTimestamp } from "@/lib/shop-time";
 import {
   DELIVERY_ESTIMATE_OPTIONS,
   combineEstimates,
@@ -733,7 +733,7 @@ export function OrdersManager({
                     {order.order_number} · {order.customer_name}
                   </p>
                   <p className="text-xs text-muted truncate">
-                    {new Date(order.created_at).toLocaleString("bg-BG")} · {order.phone}
+                    {formatShopTimestamp(order.created_at)} · {order.phone}
                   </p>
                 </div>
                 <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap sm:shrink-0">
@@ -1129,18 +1129,7 @@ function PrepTimer({ estimate, startedAt }: { estimate: string; startedAt: strin
     const interval = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(interval);
   }, []);
-  // `startedAt` normally comes from Postgres as "YYYY-MM-DD HH:MM:SS" UTC
-  // with no timezone marker — passed straight to `new Date(...)`, browsers
-  // parse that as *local* time, silently shifting the deadline by the
-  // visitor's UTC offset (in Bulgaria's case, hours into the past — hence
-  // the huge bogus "+151:00" overdue readouts). Reinterpret it explicitly
-  // as UTC by switching to ISO form first, same fix as the customer-facing
-  // ring in OrderTracking.tsx. The optimistic client-side update below sets
-  // this from `.toISOString()` instead (already real ISO, already has "T"
-  // and a trailing "Z") — detect that case so it isn't mangled into an
-  // invalid "...Z Z" double suffix.
-  const iso = startedAt.includes("T") ? startedAt : startedAt.replace(" ", "T") + "Z";
-  const deadline = new Date(iso).getTime() + estimateUpperMinutes(estimate) * 60000;
+  const deadline = parseUtcTimestamp(startedAt).getTime() + estimateUpperMinutes(estimate) * 60000;
   const remainingMs = deadline - now;
   const overdue = remainingMs <= 0;
   const totalSeconds = Math.abs(Math.round(remainingMs / 1000));

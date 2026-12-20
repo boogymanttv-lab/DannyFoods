@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { shopClock } from "@/lib/shop-time";
 
 export function ReportExport() {
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = shopClock(new Date()).dateKey;
   const [from, setFrom] = useState(todayStr);
   const [to, setTo] = useState(todayStr);
 

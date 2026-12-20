@@ -2,6 +2,7 @@ import { sendNotification, setVapidDetails } from "web-push";
 import { getOrder } from "@/lib/repos/orders";
 import { getSettings } from "@/lib/repos/settings";
 import { formatPrice } from "@/lib/format";
+import { formatRequestedTime } from "@/lib/delivery-slots";
 import {
   claimOrderBroadcast,
   claimOrderCourierPush,
@@ -82,9 +83,10 @@ export async function sendToSubscriptions(
   return { sent, failed };
 }
 
-function describeOrder(order: { order_number: string; quarter?: string | null; address: string; total: number }) {
+function describeOrder(order: { order_number: string; quarter?: string | null; address: string; total: number; requested_time?: string | null }) {
   const place = order.quarter?.trim() || order.address;
-  return `${place} · ${formatPrice(order.total)}`;
+  const scheduled = order.requested_time ? ` · ${formatRequestedTime(order.requested_time)}` : "";
+  return `${place} · ${formatPrice(order.total)}${scheduled}`;
 }
 
 // Called after anything that can make an order "ready for a courier":

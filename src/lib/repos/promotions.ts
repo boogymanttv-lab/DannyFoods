@@ -1,4 +1,5 @@
 import { getDb } from "@/lib/db";
+import { parseUtcTimestamp, shopWallTime } from "@/lib/shop-time";
 import type { Promotion } from "@/lib/types";
 
 export async function listPromotions(): Promise<Promotion[]> {
@@ -85,10 +86,14 @@ export async function validatePromotion(
   const promo = await getPromotionByCode(code);
   if (!promo) return { ok: false, error: "Невалиден промо код" };
   if (!promo.active) return { ok: false, error: "Този промо код вече не е активен" };
-  const now = new Date();
-  if (promo.starts_at && new Date(promo.starts_at) > now)
+  // The promotion form stores calendar dates, which begin at Sofia midnight.
+  const promotionTime = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? shopWallTime(value, "00:00") ?? NaN
+    : parseUtcTimestamp(value).getTime();
+  const now = Date.now();
+  if (promo.starts_at && promotionTime(promo.starts_at) > now)
     return { ok: false, error: "Този промо код все още не е активен" };
-  if (promo.ends_at && new Date(promo.ends_at) < now)
+  if (promo.ends_at && promotionTime(promo.ends_at) < now)
     return { ok: false, error: "Този промо код е изтекъл" };
   if (promo.usage_limit != null && promo.used_count >= promo.usage_limit)
     return { ok: false, error: "Този промо код е изчерпан" };

@@ -1,5 +1,7 @@
 "use client";
 
+import { formatShopTimestamp } from "@/lib/shop-time";
+
 import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import type { CourierPublic } from "@/lib/types";
@@ -150,7 +152,7 @@ export function CouriersManager({ initialCouriers }: { initialCouriers: CourierP
               <p className="text-xs text-muted">
                 📞 {c.phone}
                 {c.last_location_at
-                  ? ` · последна позиция: ${new Date(c.last_location_at).toLocaleTimeString("bg-BG")}`
+                  ? ` · последна позиция: ${formatShopTimestamp(c.last_location_at, "bg", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`
                   : " · няма данни за позиция"}
               </p>
               <p

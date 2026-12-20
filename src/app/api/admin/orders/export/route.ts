@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { formatShopTimestamp } from "@/lib/shop-time";
 import { listOrders } from "@/lib/repos/orders";
 import { listZones } from "@/lib/repos/zones";
 import { listCouriers } from "@/lib/repos/couriers";
@@ -75,7 +76,7 @@ export async function GET(req: NextRequest) {
 
     return [
       o.order_number,
-      new Date(o.created_at).toLocaleString("bg-BG"),
+      formatShopTimestamp(o.created_at),
       o.customer_name,
       o.phone,
       zoneName,

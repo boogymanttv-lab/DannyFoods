@@ -1,5 +1,7 @@
 "use client";
 
+import { formatShopTimestamp } from "@/lib/shop-time";
+
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -598,7 +600,7 @@ function OrdersTab({
               <div>
                 <p className="font-semibold">{o.order_number}</p>
                 <p className="text-xs text-muted">
-                  {new Date(o.created_at).toLocaleDateString(locale === "en" ? "en-GB" : "bg-BG", {
+                  {formatShopTimestamp(o.created_at, locale, {
                     day: "numeric",
                     month: "long",
                     year: "numeric",
