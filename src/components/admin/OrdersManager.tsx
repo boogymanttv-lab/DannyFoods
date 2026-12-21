@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { formatPrice } from "@/lib/format";
 import { formatRequestedTime } from "@/lib/delivery-slots";
 import { SOS_PATTERN_MS, isAudioReady, playSosAlarm, unlockAudio } from "@/lib/notify-sound";
+import { itemStations, orderMatchesStation, type OrderStation } from "@/lib/order-stations";
 import { shopClock, formatShopTimestamp, parseUtcTimestamp } from "@/lib/shop-time";
 import {
   DELIVERY_ESTIMATE_OPTIONS,
@@ -65,7 +66,7 @@ const STATUS_ROW_STYLES: Record<OrderStatus, string> = {
 };
 
 export function OrdersManager({
-  station,
+  station: initialStation,
 }: {
   // 'all' (owners, and staff explicitly assigned "Всичко") sees every item
   // the same and can mark either station ready. 'pizza'/'other' dim the
@@ -73,6 +74,7 @@ export function OrdersManager({
   // see Настройки → Служители and the PATCH route's server-side check.
   station: "all" | "pizza" | "other";
 }) {
+  const [station, setStation] = useState<OrderStation>(initialStation);
   const [orders, setOrders] = useState<Order[]>([]);
   const [couriers, setCouriers] = useState<CourierPublic[]>([]);
   const [filter, setFilter] = useState<OrderStatus | "">("");
@@ -112,7 +114,7 @@ export function OrdersManager({
   }, [day]);
   const viewingDay = day || today;
 
-  async function fetchDay(d: string | null): Promise<{ orders: Order[]; today: string } | null> {
+  async function fetchDay(d: string | null): Promise<{ orders: Order[]; today: string; station: OrderStation } | null> {
     const url = d ? `/api/admin/orders?day=${d}` : "/api/admin/orders";
     const res = await fetch(url, { cache: "no-store" });
     if (res.status === 401 || res.status === 403) {
@@ -121,7 +123,8 @@ export function OrdersManager({
     if (!res.ok) throw new Error("http");
     const data = await res.json();
     if (!Array.isArray(data.orders)) throw new Error("bad");
-    return { orders: data.orders as Order[], today: String(data.today ?? "") };
+    if (!["all", "pizza", "other"].includes(data.station)) throw new Error("bad");
+    return { orders: data.orders as Order[], today: String(data.today ?? ""), station: data.station };
   }
 
   async function load() {
@@ -141,6 +144,7 @@ export function OrdersManager({
       }
       if (mutationVersionRef.current !== versionAtStart) return;
       if (todayData?.today) setToday(todayData.today);
+      if (todayData) setStation(todayData.station);
       setTodayOrders(todayData?.orders ?? []);
       setOrders(dayData?.orders ?? []);
       setConnectionError("");
@@ -240,9 +244,7 @@ export function OrdersManager({
   }, []);
 
   function isForThisStation(order: Order) {
-    if (station === "all") return true;
-    const items: OrderItem[] = JSON.parse(order.items_json);
-    return station === "pizza" ? items.some((i) => i.is_pizza) : items.some((i) => !i.is_pizza);
+    return orderMatchesStation(order.items_json, station);
   }
 
   // Orders that keep the SOS alarm going: brand new, not yet opened on this
@@ -748,7 +750,7 @@ export function OrdersManager({
                       ⏱ {estimateLabel(order.estimated_delivery)}
                     </span>
                   )}
-                  {items.some((i) => i.is_pizza) && (
+                  {items.some((i) => itemStations(i).pizza) && (
                     <span
                       className={`text-xs font-semibold px-2 py-1 rounded-full whitespace-nowrap ${
                         order.station_pizza_ready
@@ -759,7 +761,7 @@ export function OrdersManager({
                       🍕 {order.station_pizza_ready ? "Готово" : "Не е готово"}
                     </span>
                   )}
-                  {items.some((i) => !i.is_pizza) && (
+                  {items.some((i) => itemStations(i).other) && (
                     <span
                       className={`text-xs font-semibold px-2 py-1 rounded-full whitespace-nowrap ${
                         order.station_other_ready
@@ -798,15 +800,16 @@ export function OrdersManager({
                       // only one relevant line among many).
                       const isOwn =
                         station === "all" ||
-                        (station === "pizza" && item.is_pizza) ||
-                        (station === "other" && !item.is_pizza);
+                        (station === "pizza" && itemStations(item).pizza) ||
+                        (station === "other" && itemStations(item).other);
                       const isDimmed = station !== "all" && !isOwn;
                       // Once a station presses its own "Готово" toggle below,
                       // every item belonging to that station turns green
                       // here too — not just the toggle button — visible to
                       // everyone looking at the order, regardless of which
                       // station they're viewing from.
-                      const isReady = item.is_pizza ? Boolean(order.station_pizza_ready) : Boolean(order.station_other_ready);
+                      const stations = itemStations(item);
+                      const isReady = (!stations.pizza || Boolean(order.station_pizza_ready)) && (!stations.other || Boolean(order.station_other_ready));
                       return (
                     <li
                       key={idx}
@@ -823,7 +826,7 @@ export function OrdersManager({
                         <div className="flex justify-between">
                           <span className={isReady ? "text-success" : isDimmed || station === "all" ? "text-muted" : "text-foreground"}>
                             {isReady && <span className="mr-1">✓</span>}
-                            {item.is_pizza && <span className="mr-1">🍕</span>}
+                            {itemStations(item).pizza && <span className="mr-1">🍕</span>}
                             {item.quantity}× {item.name}
                             {item.sizeLabel ? ` (${item.sizeLabel})` : ""}
                             {item.extras.length > 0 && (
@@ -862,9 +865,9 @@ export function OrdersManager({
                       anymore, only the color does (outline -> solid green),
                       so the button reads as a single toggle switch rather
                       than two different instructions. */}
-                  {(items.some((i) => i.is_pizza) || items.some((i) => !i.is_pizza)) && (
+                  {(items.some((i) => itemStations(i).pizza) || items.some((i) => itemStations(i).other)) && (
                     <div className="flex flex-wrap gap-3">
-                      {items.some((i) => i.is_pizza) && (
+                      {items.some((i) => itemStations(i).pizza) && (
                         <button
                           disabled={station !== "all" && station !== "pizza"}
                           onClick={() =>
@@ -879,7 +882,7 @@ export function OrdersManager({
                           🍕 Пицария · Готово
                         </button>
                       )}
-                      {items.some((i) => !i.is_pizza) && (
+                      {items.some((i) => itemStations(i).other) && (
                         <button
                           disabled={station !== "all" && station !== "other"}
                           onClick={() =>
@@ -910,9 +913,9 @@ export function OrdersManager({
                       countdown. Once a station marks itself ready, its
                       picker is replaced with a plain "Готово" — nothing
                       left to time. */}
-                  {(items.some((i) => i.is_pizza) || items.some((i) => !i.is_pizza)) && (
+                  {(items.some((i) => itemStations(i).pizza) || items.some((i) => itemStations(i).other)) && (
                     <div className="grid sm:grid-cols-2 gap-3">
-                      {items.some((i) => i.is_pizza) && (
+                      {items.some((i) => itemStations(i).pizza) && (
                         <div className="rounded-xl border border-border p-3 space-y-1.5">
                           <p className="text-xs font-semibold text-muted">🍕 Пицария · време за приготвяне</p>
                           {order.station_pizza_ready ? (
@@ -949,7 +952,7 @@ export function OrdersManager({
                           )}
                         </div>
                       )}
-                      {items.some((i) => !i.is_pizza) && (
+                      {items.some((i) => itemStations(i).other) && (
                         <div className="rounded-xl border border-border p-3 space-y-1.5">
                           <p className="text-xs font-semibold text-muted">🌯 Дюнери · време за приготвяне</p>
                           {order.station_other_ready ? (

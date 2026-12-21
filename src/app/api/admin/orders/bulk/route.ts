@@ -11,6 +11,7 @@ import {
 import { combineEstimates, parseBusyHours, suggestByLoad, suggestEstimate } from "@/lib/delivery-estimate";
 import { getSettings } from "@/lib/repos/settings";
 import { getSession } from "@/lib/auth";
+import { orderMatchesStation } from "@/lib/order-stations";
 import type { OrderStatus } from "@/lib/types";
 
 const VALID_STATUSES: OrderStatus[] = [
@@ -39,7 +40,8 @@ export async function PATCH(req: NextRequest) {
   }
 
   const session = await getSession();
-  const station = session?.station ?? "all";
+  if (!session) return NextResponse.json({ error: "Неоторизиран достъп" }, { status: 401 });
+  const station = session.station ?? "all";
 
   if (body.courier_id !== undefined && station !== "all") {
     return NextResponse.json({ error: "Неоторизиран достъп" }, { status: 403 });
@@ -73,6 +75,7 @@ export async function PATCH(req: NextRequest) {
   for (const id of ids) {
     const order = await getOrder(id);
     if (!order) continue;
+    if (!orderMatchesStation(order.items_json, station)) continue;
     if (status !== undefined) {
       await updateOrderStatus(order.id, status);
       if (!order.estimated_delivery && autoEstimate) {
@@ -95,7 +98,8 @@ export async function PATCH(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   const session = await getSession();
-  const station = session?.station ?? "all";
+  if (!session) return NextResponse.json({ error: "Неоторизиран достъп" }, { status: 401 });
+  const station = session.station ?? "all";
   if (station !== "all") {
     return NextResponse.json({ error: "Неоторизиран достъп" }, { status: 403 });
   }

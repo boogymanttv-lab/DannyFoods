@@ -22,6 +22,13 @@ export async function getAdminByEmail(email: string): Promise<AdminUser | undefi
   ) as Promise<AdminUser | undefined>;
 }
 
+export async function getStaffStation(id: number): Promise<AdminStation | null> {
+  const db = await getDb();
+  const row = await db.prepare("SELECT station FROM admin_users WHERE id = ? AND role = 'staff'").get(id);
+  const station = row?.station;
+  return station === "all" || station === "pizza" || station === "other" ? station : null;
+}
+
 export async function createAdmin(data: {
   email: string;
   password_hash: string;

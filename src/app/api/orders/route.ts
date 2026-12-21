@@ -133,6 +133,7 @@ export async function POST(req: NextRequest) {
           name: compProduct.name,
           sizeLabel: size?.label,
           quantity: ci.quantity,
+          is_pizza: Boolean(compProduct.is_pizza),
         });
       }
     }

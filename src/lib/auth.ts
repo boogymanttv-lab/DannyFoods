@@ -1,5 +1,6 @@
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
+import { getStaffStation } from "@/lib/repos/admin";
 import { getSettings } from "@/lib/repos/settings";
 
 const ADMIN_COOKIE = "dd_admin_session";
@@ -82,7 +83,13 @@ export async function getSession(): Promise<SessionPayload | null> {
   const store = await cookies();
   const token = store.get(ADMIN_COOKIE)?.value;
   if (!token) return null;
-  return verifySessionToken(token);
+  const session = await verifySessionToken(token);
+  if (!session) return null;
+  if (session.role === "staff") {
+    const station = await getStaffStation(session.adminId);
+    return station ? { ...session, station } : null;
+  }
+  return session;
 }
 
 export const SESSION_COOKIE_NAME = ADMIN_COOKIE;

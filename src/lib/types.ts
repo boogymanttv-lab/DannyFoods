@@ -121,7 +121,7 @@ export type OrderItem = {
   }[];
   removed?: string[];
   lineTotal: number;
-  components?: { name: string; sizeLabel?: string; quantity: number }[];
+  components?: { name: string; sizeLabel?: string; quantity: number; is_pizza?: boolean }[];
   is_pizza?: boolean;
 };
 

@@ -18,6 +18,7 @@ import {
 } from "@/lib/delivery-estimate";
 import { getSettings } from "@/lib/repos/settings";
 import { getSession } from "@/lib/auth";
+import { orderMatchesStation } from "@/lib/order-stations";
 import type { OrderStatus } from "@/lib/types";
 
 const VALID_STATUSES: OrderStatus[] = [
@@ -43,7 +44,11 @@ export async function PATCH(
   }
 
   const session = await getSession();
-  const station = session?.station ?? "all";
+  if (!session) return NextResponse.json({ error: "Неоторизиран достъп" }, { status: 401 });
+  const station = session.station ?? "all";
+  if (!orderMatchesStation(order.items_json, station)) {
+    return NextResponse.json({ error: "Поръчката е за друга станция" }, { status: 403 });
+  }
 
   if (body?.courier_id !== undefined || body?.estimated_delivery !== undefined) {
     if (station !== "all") {
