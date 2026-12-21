@@ -8,7 +8,8 @@ import { CheckoutCancelledNotice } from "@/components/site/CheckoutCancelledNoti
 import { formatPrice } from "@/lib/format";
 import { useT } from "@/lib/i18n/LocaleProvider";
 import type { DeliverySlot } from "@/lib/delivery-slots";
-import type { CustomerAddress, OrderType } from "@/lib/types";
+import type { CustomerAddress, DeliveryZone, OrderType } from "@/lib/types";
+import { findNeighborhoodZone, neighborhoodOptions } from "@/lib/varna-neighborhoods";
 
 const GUEST_KEY = "dd_guest_details";
 
@@ -45,7 +46,8 @@ export default function CheckoutPage() {
 
   const [orderType, setOrderType] = useState<OrderType>("delivery");
   const [quarter, setQuarter] = useState("");
-  const [deliveryFeeFlat, setDeliveryFeeFlat] = useState(2.5);
+  const [zones, setZones] = useState<DeliveryZone[]>([]);
+  const [zonesLoaded, setZonesLoaded] = useState(false);
   const [freeDeliveryOver, setFreeDeliveryOver] = useState(0);
   const [minOrderGlobal, setMinOrderGlobal] = useState(0);
   const [pickupAddress, setPickupAddress] = useState("");
@@ -103,7 +105,6 @@ export default function CheckoutPage() {
         if (!d.isOpenNow) setDeliveryTiming("scheduled");
         setShopOpenNow(Boolean(d.isOpenNow));
         setClosedToday(Boolean(d.closedToday));
-        if (typeof d.deliveryFeeFlat === "number") setDeliveryFeeFlat(d.deliveryFeeFlat);
         if (typeof d.freeDeliveryOver === "number") setFreeDeliveryOver(d.freeDeliveryOver);
         if (typeof d.minOrderGlobal === "number") setMinOrderGlobal(d.minOrderGlobal);
         if (d.pickupAddress) setPickupAddress(d.pickupAddress);
@@ -113,6 +114,16 @@ export default function CheckoutPage() {
     refresh();
     const interval = setInterval(refresh, 60_000);
     return () => { active = false; clearInterval(interval); };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/zones", { cache: "no-store" })
+      .then((r) => { if (!r.ok) throw new Error(); return r.json(); })
+      .then((d) => { if (active) setZones(Array.isArray(d.zones) ? d.zones : []); })
+      .catch(() => {})
+      .finally(() => { if (active) setZonesLoaded(true); });
+    return () => { active = false; };
   }, []);
 
   useEffect(() => {
@@ -192,8 +203,10 @@ export default function CheckoutPage() {
     }
   }
 
+  const selectedZone = findNeighborhoodZone(quarter, zones);
   const usingSavedAddress =
     orderType === "delivery" &&
+    Boolean(selectedZone) &&
     selectedAddressId !== "new" &&
     street.trim() !== "" &&
     houseNumber.trim() !== "";
@@ -203,10 +216,11 @@ export default function CheckoutPage() {
     ? 0
     : freeDeliveryOver > 0 && subtotal >= freeDeliveryOver
       ? 0
-      : deliveryFeeFlat;
+      : Number(selectedZone?.delivery_fee ?? 0);
   const discount = promoApplied?.discount ?? 0;
   const total = Math.max(0, subtotal + deliveryFee - discount);
-  const meetsMinimum = minOrderGlobal > 0 ? subtotal >= minOrderGlobal : true;
+  const minimum = isPickup ? minOrderGlobal : Number(selectedZone?.min_order ?? 0);
+  const meetsMinimum = subtotal >= minimum;
 
   // Quantities can now be changed right here in the summary, so an applied
   // promo code is re-checked against the new subtotal (its discount or
@@ -263,7 +277,7 @@ export default function CheckoutPage() {
       setSubmitError(t("checkout.requiredFieldsError"));
       return;
     }
-    if (orderType === "delivery" && (!quarter.trim() || !street.trim() || !houseNumber.trim())) {
+    if (orderType === "delivery" && (!selectedZone || !street.trim() || !houseNumber.trim())) {
       setSubmitError(t("checkout.requiredFieldsError"));
       return;
     }
@@ -285,6 +299,7 @@ export default function CheckoutPage() {
           ...(orderType === "delivery"
             ? {
                 quarter,
+                zone_id: selectedZone?.id,
                 street,
                 house_number: houseNumber,
                 intercom,
@@ -490,15 +505,33 @@ export default function CheckoutPage() {
             </div>
           ) : (
             <>
-              <input
+              <select
                 className="w-full rounded-xl border border-border px-3.5 py-2.5 text-sm"
-                placeholder={t("checkout.quarterRequired")}
-                value={quarter}
+                aria-label={t("checkout.quarterRequired")}
+                value={selectedZone?.name ?? quarter}
                 onChange={(e) => {
                   addressTouchedRef.current = true;
                   setQuarter(e.target.value);
                 }}
-              />
+              >
+                <option value="">{t("checkout.selectQuarter")}</option>
+                {quarter && !selectedZone && !neighborhoodOptions(zones).some((o) => o.name === quarter) && (
+                  <option value={quarter}>{quarter} — {t("checkout.noZone")}</option>
+                )}
+                {neighborhoodOptions(zones).map((option) => (
+                  <option key={option.zone ? `zone-${option.zone.id}` : option.name} value={option.name}>
+                    {option.name}{option.zone ? "" : ` — ${t("checkout.noZone")}`}
+                  </option>
+                ))}
+              </select>
+              {zonesLoaded && quarter && !selectedZone && (
+                <p className="text-sm text-brand">{t("checkout.noZone")}</p>
+              )}
+              {selectedZone && (
+                <p className="text-xs text-muted">
+                  {t("checkout.deliveryFee")}: {formatPrice(selectedZone.delivery_fee)} · {t("checkout.minOrderNotice")} {formatPrice(selectedZone.min_order)}
+                </p>
+              )}
               <div className="grid sm:grid-cols-[1fr_140px] gap-3">
                 <input
                   className="rounded-xl border border-border px-3.5 py-2.5 text-sm"
@@ -718,14 +751,14 @@ export default function CheckoutPage() {
 
         {!meetsMinimum && (
           <p className="text-xs text-brand">
-            {t("checkout.minOrderNotice")} {formatPrice(minOrderGlobal)}.
+            {t("checkout.minOrderNotice")} {formatPrice(minimum)}.
           </p>
         )}
         {submitError && <p className="text-xs text-brand font-semibold">{submitError}</p>}
 
         <button
           onClick={submitOrder}
-          disabled={submitting || closedToday}
+          disabled={submitting || closedToday || (orderType === "delivery" && !selectedZone)}
           className="w-full bg-brand text-white rounded-xl py-3.5 font-bold hover:bg-brand-dark transition-colors disabled:opacity-60"
         >
           {submitting ? t("checkout.submitting") : t("checkout.submit")}

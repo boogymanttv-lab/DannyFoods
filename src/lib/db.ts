@@ -255,31 +255,21 @@ async function runMigrations() {
   await backfillStreetSplit("customer_addresses");
   await backfillStreetSplit("orders");
 
-  await rawQuery("UPDATE delivery_zones SET delivery_fee = 2.5", []);
-
-  const existingZoneNames = new Set(
-    (
-      (await rawQuery("SELECT name FROM delivery_zones", [])).rows as { name: string }[]
-    ).map((z) => z.name.trim().toLowerCase())
+  // Seed once on a fresh installation. Preserve the administrator's zones,
+  // including deletions, across serverless cold starts.
+  await rawQuery(
+    `WITH seed_once AS (
+       INSERT INTO site_settings (key, value) VALUES ('delivery_zones_seeded', '1')
+       ON CONFLICT (key) DO NOTHING RETURNING key
+     )
+     INSERT INTO delivery_zones (name, delivery_fee, min_order, sort_order)
+     SELECT n.name, 2.5,
+       COALESCE(NULLIF((SELECT value FROM site_settings WHERE key = 'min_order_global'), '')::real, 15),
+       n.position::int
+     FROM unnest($1::text[]) WITH ORDINALITY AS n(name, position)
+     WHERE EXISTS (SELECT 1 FROM seed_once) AND NOT EXISTS (SELECT 1 FROM delivery_zones)`,
+    [VARNA_NEW_NEIGHBORHOODS]
   );
-  const minOrderRow = (
-    await rawQuery("SELECT value FROM site_settings WHERE key = 'min_order_global'", [])
-  ).rows[0] as { value: string } | undefined;
-  const defaultMinOrder = minOrderRow ? Number(minOrderRow.value) || 15 : 15;
-  const maxSortOrder =
-    ((await rawQuery("SELECT MAX(sort_order) as m FROM delivery_zones", [])).rows[0] as {
-      m: number | null;
-    }).m ?? 0;
-  let nextSortOrder = maxSortOrder + 1;
-  for (const name of VARNA_NEW_NEIGHBORHOODS) {
-    if (existingZoneNames.has(name.trim().toLowerCase())) continue;
-    await rawQuery(
-      `INSERT INTO delivery_zones (name, delivery_fee, min_order, sort_order)
-       VALUES ($1, 2.5, $2, $3)`,
-      [name, defaultMinOrder, nextSortOrder]
-    );
-    nextSortOrder += 1;
-  }
 
   const missing = (
     await rawQuery(

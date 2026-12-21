@@ -105,6 +105,8 @@ export const DICT = {
   "checkout.intercomLabel": { bg: "Звънец: ", en: "Intercom: " },
   "checkout.changeAddress": { bg: "Промени / въведи друг адрес", en: "Change / enter a different address" },
   "checkout.quarterRequired": { bg: "Квартал *", en: "Neighborhood *" },
+  "checkout.selectQuarter": { bg: "Изберете квартал *", en: "Select a neighborhood *" },
+  "checkout.noZone": { bg: "Няма доставка до този квартал", en: "Delivery unavailable in this neighborhood" },
   "checkout.streetRequired": { bg: "Улица *", en: "Street *" },
   "checkout.houseNumberRequired": { bg: "Номер *", en: "No. *" },
   "checkout.addressHint": {

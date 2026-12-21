@@ -18,6 +18,8 @@ import { getCustomerSession } from "@/lib/auth";
 import { getOrCreateStripeCustomerId } from "@/lib/stripe-customer";
 import { isValidDeliverySlot } from "@/lib/delivery-slots";
 import { isShopClosedOnDate, parseClosureDates } from "@/lib/shop-closures";
+import { getZone, listZones } from "@/lib/repos/zones";
+import { findNeighborhoodZone } from "@/lib/varna-neighborhoods";
 import type { OrderItem } from "@/lib/types";
 import Stripe from "stripe";
 
@@ -28,6 +30,7 @@ const checkoutSchema = z
     email: z.string().email().max(200).optional().or(z.literal("")),
     order_type: z.enum(["delivery", "pickup"]).default("delivery"),
     quarter: z.string().max(100).optional(),
+    zone_id: z.number().int().positive().nullable().optional(),
     street: z.string().max(150).optional(),
     house_number: z.string().max(20).optional(),
     intercom: z.string().max(60).optional(),
@@ -153,9 +156,18 @@ export async function POST(req: NextRequest) {
   }
   subtotal = Math.round(subtotal * 100) / 100;
 
-  const minOrderGlobal = Number(settings.min_order_global || "0");
-  if (minOrderGlobal > 0 && subtotal < minOrderGlobal) {
-    return errJson(`Минималната поръчка е ${minOrderGlobal.toFixed(2)} €`, 400);
+  const isDelivery = data.order_type === "delivery";
+  const zone = isDelivery
+    ? data.zone_id
+      ? await getZone(data.zone_id)
+      : findNeighborhoodZone(data.quarter ?? "", await listZones())
+    : undefined;
+  if (isDelivery && (!zone || !zone.active)) {
+    return errJson("Избраният квартал не е в активна зона за доставка.", 400);
+  }
+  const minimum = isDelivery ? Number(zone!.min_order) : Number(settings.min_order_global || "0");
+  if (subtotal < minimum) {
+    return errJson(`Минималната поръчка е ${minimum.toFixed(2)} €`, 400);
   }
 
   if (data.requested_time) {
@@ -166,11 +178,10 @@ export async function POST(req: NextRequest) {
   }
 
   const freeDeliveryOver = Number(settings.free_delivery_over || "0");
-  const flatDeliveryFee = Number(settings.delivery_fee_flat || "0");
   let deliveryFee = 0;
-  if (data.order_type === "delivery") {
+  if (isDelivery) {
     deliveryFee =
-      freeDeliveryOver > 0 && subtotal >= freeDeliveryOver ? 0 : flatDeliveryFee;
+      freeDeliveryOver > 0 && subtotal >= freeDeliveryOver ? 0 : Number(zone!.delivery_fee);
   }
 
   let discount = 0;
@@ -188,7 +199,6 @@ export async function POST(req: NextRequest) {
 
   const customerSession = await getCustomerSession();
 
-  const isDelivery = data.order_type === "delivery";
   const combinedAddress = isDelivery
     ? `${data.street!.trim()} ${data.house_number!.trim()}`.trim()
     : "Взимане от място";
@@ -197,8 +207,8 @@ export async function POST(req: NextRequest) {
   const order = await createOrder({
     customer_name: customerName,
     phone: data.phone,
-    zone_id: null,
-    quarter: isDelivery ? data.quarter?.trim() : "",
+    zone_id: zone?.id ?? null,
+    quarter: zone?.name ?? "",
     order_type: data.order_type,
     address: combinedAddress,
     street: isDelivery ? data.street!.trim() : "",
@@ -229,7 +239,7 @@ export async function POST(req: NextRequest) {
   }
 
   if (isDelivery) {
-    const quarterName = data.quarter?.trim() ?? "";
+    const quarterName = zone!.name;
     geocodeAddress(combinedAddress, quarterName, data.street!.trim())
       .then((geo) => geo ?? approximateZoneCenter(quarterName))
       .then((coords) => updateOrderDestination(order.id, coords.lat, coords.lng))
