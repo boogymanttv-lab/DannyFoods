@@ -7,7 +7,7 @@ const source = readFileSync(new URL("../src/lib/varna-neighborhoods.ts", import.
 const js = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText;
-const { findNeighborhoodZone, neighborhoodOptions } = await import(
+const { findNeighborhoodZone, neighborhoodOptions, missingNeighborhoodZones } = await import(
   "data:text/javascript;base64," + Buffer.from(js).toString("base64")
 );
 const zones = [
@@ -23,4 +23,12 @@ test("configured zones retain their identity and prices", () => {
   assert.equal(options.find((o) => o.name === "Аспарухово")?.zone?.min_order, 20);
   assert.equal(options.find((o) => o.name === "Център")?.zone, null);
   assert.equal(options.filter((o) => o.zone?.id === 2).length, 1);
+});
+
+test("defaults target only missing or inactive neighborhoods", () => {
+  const all = [...zones, { id: 3, name: "Център", delivery_fee: 8, min_order: 30, active: 0, sort_order: 2 }];
+  const missing = missingNeighborhoodZones(all);
+  assert.equal(missing.some((z) => z.name === "Аспарухово"), false);
+  assert.deepEqual(missing.find((z) => z.name === "Център"), { name: "Център", existingId: 3 });
+  assert.deepEqual(missing.find((z) => z.name === "Галата"), { name: "Галата", existingId: null });
 });

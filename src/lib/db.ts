@@ -4,6 +4,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 types.setTypeParser(20, (val: string) => parseInt(val, 10));
 import { SCHEMA_SQL } from "@/lib/schema";
 import { approximateZoneCenter, VARNA_NEW_NEIGHBORHOODS } from "@/lib/varna-geo";
+import { missingNeighborhoodZones } from "@/lib/varna-neighborhoods";
+import type { DeliveryZone } from "@/lib/types";
 
 function toPlain<T>(row: T): T {
   return row == null ? row : ({ ...(row as object) } as T);
@@ -270,6 +272,31 @@ async function runMigrations() {
      WHERE EXISTS (SELECT 1 FROM seed_once) AND NOT EXISTS (SELECT 1 FROM delivery_zones)`,
     [VARNA_NEW_NEIGHBORHOODS]
   );
+
+  // Apply the requested delivery defaults once. The marker and zone changes
+  // share a transaction so concurrent cold starts cannot create duplicates.
+  await transaction(async () => {
+    const claimed = await rawQuery(
+      `INSERT INTO site_settings (key, value) VALUES ('varna_neighborhood_defaults_v1', '1')
+       ON CONFLICT (key) DO NOTHING RETURNING key`,
+      []
+    );
+    if (!claimed.rowCount) return;
+    const zones = (await rawQuery("SELECT * FROM delivery_zones ORDER BY id", [])).rows as DeliveryZone[];
+    for (const zone of missingNeighborhoodZones(zones)) {
+      if (zone.existingId !== null) {
+        await rawQuery(
+          "UPDATE delivery_zones SET active = 1, delivery_fee = 2.5, min_order = 15 WHERE id = $1",
+          [zone.existingId]
+        );
+      } else {
+        await rawQuery(
+          "INSERT INTO delivery_zones (name, delivery_fee, min_order, active) VALUES ($1, 2.5, 15, 1)",
+          [zone.name]
+        );
+      }
+    }
+  })();
 
   const missing = (
     await rawQuery(

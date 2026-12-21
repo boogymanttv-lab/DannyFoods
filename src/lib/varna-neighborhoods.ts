@@ -43,3 +43,11 @@ export function findNeighborhoodZone(name: string, zones: DeliveryZone[]): Deliv
   return key ? zones.find((zone) => zone.name.trim().toLowerCase() === name.trim().toLowerCase())
     ?? zones.find((zone) => neighborhoodKey(zone.name) === key) : undefined;
 }
+
+// Only neighborhoods currently missing an active delivery zone need defaults.
+export function missingNeighborhoodZones(zones: DeliveryZone[]): { name: string; existingId: number | null }[] {
+  const active = zones.filter((zone) => zone.active);
+  return neighborhoodOptions(active)
+    .filter((option) => !option.zone)
+    .map(({ name }) => ({ name, existingId: findNeighborhoodZone(name, zones)?.id ?? null }));
+}

@@ -80,7 +80,7 @@ export function ZonesManager({ initialZones }: { initialZones: DeliveryZone[] })
       </div>
 
       <div className="grid gap-3">
-        {zones.map((z) => (
+        {[...zones].sort((a, b) => a.name.localeCompare(b.name, "bg")).map((z) => (
           <div
             key={z.id}
             className="bg-surface rounded-2xl border border-border p-4 flex items-center justify-between gap-3 flex-wrap"
