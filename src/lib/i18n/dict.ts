@@ -131,6 +131,10 @@ export const DICT = {
     bg: "В момента сме затворени — изберете час, в който сме отворени.",
     en: "We're currently closed — please choose a time when we're open.",
   },
+  "checkout.closedToday": {
+    bg: "Магазинът е затворен днес и не приема поръчки.",
+    en: "The store is closed today and is not accepting orders.",
+  },
   "checkout.asapStandard": { bg: "Възможно най-скоро (стандартно)", en: "As soon as possible (standard)" },
   "checkout.pickTime": { bg: "Избери час", en: "Choose a time" },
   "checkout.orderSummary": { bg: "Резюме на поръчката", en: "Order summary" },

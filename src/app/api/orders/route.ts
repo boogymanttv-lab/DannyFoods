@@ -17,6 +17,7 @@ import { approximateZoneCenter } from "@/lib/varna-geo";
 import { getCustomerSession } from "@/lib/auth";
 import { getOrCreateStripeCustomerId } from "@/lib/stripe-customer";
 import { isValidDeliverySlot } from "@/lib/delivery-slots";
+import { isShopClosedOnDate, parseClosureDates } from "@/lib/shop-closures";
 import type { OrderItem } from "@/lib/types";
 import Stripe from "stripe";
 
@@ -78,6 +79,12 @@ export async function POST(req: NextRequest) {
     return errJson("Невалидни данни в заявката", 400, { details: parsed.error.flatten() });
   }
   const data = parsed.data;
+  const settings = await getSettings();
+  const closedDates = parseClosureDates(settings.closed_dates_json);
+  const now = new Date();
+  if (isShopClosedOnDate(now, closedDates)) {
+    return errJson("Магазинът е затворен днес и не приема поръчки.", 409);
+  }
 
   const orderItems: OrderItem[] = [];
   let subtotal = 0;
@@ -146,8 +153,6 @@ export async function POST(req: NextRequest) {
   }
   subtotal = Math.round(subtotal * 100) / 100;
 
-  const settings = await getSettings();
-
   const minOrderGlobal = Number(settings.min_order_global || "0");
   if (minOrderGlobal > 0 && subtotal < minOrderGlobal) {
     return errJson(`Минималната поръчка е ${minOrderGlobal.toFixed(2)} €`, 400);
@@ -155,7 +160,7 @@ export async function POST(req: NextRequest) {
 
   if (data.requested_time) {
     const [reqDate, reqTime] = data.requested_time.split(" ");
-    if (!isValidDeliverySlot(reqDate, reqTime, new Date(), settings.opening_time, settings.closing_time)) {
+    if (!isValidDeliverySlot(reqDate, reqTime, now, settings.opening_time, settings.closing_time, closedDates)) {
       return errJson("Невалиден или вече отминал час за доставка", 400);
     }
   }

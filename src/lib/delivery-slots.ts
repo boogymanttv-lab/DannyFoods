@@ -17,13 +17,15 @@ function formatMinutes(mins: number): string {
 
 export { SHOP_TZ, shopClock } from "@/lib/shop-time";
 import { addShopDays, shopClock, shopWallTime } from "@/lib/shop-time";
+import { isShopClosedOnDate, nextOpenDate } from "@/lib/shop-closures";
 
 function closingMinutes(closingTime: string): number {
   const m = toMinutes(closingTime);
   return m === 0 ? 24 * 60 : m;
 }
 
-export function isShopOpenNow(now: Date, openingTime: string, closingTime: string): boolean {
+export function isShopOpenNow(now: Date, openingTime: string, closingTime: string, closedDates: readonly string[] = []): boolean {
+  if (isShopClosedOnDate(now, closedDates)) return false;
   const nowMinutes = shopClock(now).minutes;
   return nowMinutes >= toMinutes(openingTime) && nowMinutes < closingMinutes(closingTime);
 }
@@ -32,8 +34,10 @@ export function generateDeliverySlots(
   now: Date,
   openingTime: string,
   closingTime: string,
-  locale: "bg" | "en" = "bg"
+  locale: "bg" | "en" = "bg",
+  closedDates: readonly string[] = []
 ): DeliverySlot[] {
+  if (isShopClosedOnDate(now, closedDates)) return [];
   const clock = shopClock(now);
   const nowMinutes = clock.minutes;
   const open = toMinutes(openingTime);
@@ -42,15 +46,19 @@ export function generateDeliverySlots(
   let start = Math.floor(nowMinutes / 5) * 5 + 5;
   let key = clock.dateKey;
   if (start >= close) {
-    key = addShopDays(clock.dateKey, 1);
+    key = nextOpenDate(addShopDays(clock.dateKey, 1), closedDates);
     start = open;
   } else if (start < open) {
     start = open;
   }
 
   const isToday = key === clock.dateKey;
-  const dayLabel =
-    locale === "en" ? (isToday ? "Today" : "Tomorrow") : isToday ? "Днес" : "Утре";
+  const [year, month, day] = key.split("-");
+  const dayLabel = isToday
+    ? (locale === "en" ? "Today" : "Днес")
+    : key === addShopDays(clock.dateKey, 1)
+      ? (locale === "en" ? "Tomorrow" : "Утре")
+      : `${day}.${month}.${year}`;
 
   const slots: DeliverySlot[] = [];
   for (let t = start; t < close; t += 5) {
@@ -67,9 +75,10 @@ export function isValidDeliverySlot(
   time: string,
   now: Date,
   openingTime: string,
-  closingTime: string
+  closingTime: string,
+  closedDates: readonly string[] = []
 ): boolean {
-  return generateDeliverySlots(now, openingTime, closingTime).some(
+  return generateDeliverySlots(now, openingTime, closingTime, "bg", closedDates).some(
     (s) => s.date === date && s.time === time
   );
 }

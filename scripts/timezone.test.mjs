@@ -12,7 +12,12 @@ function moduleUrl(path, replacements = {}) {
 }
 const timeUrl = moduleUrl("../src/lib/shop-time.ts");
 const time = await import(timeUrl);
-const slots = await import(moduleUrl("../src/lib/delivery-slots.ts", { "@/lib/shop-time": timeUrl }));
+const closuresUrl = moduleUrl("../src/lib/shop-closures.ts", { "@/lib/shop-time": timeUrl });
+const closures = await import(closuresUrl);
+const slots = await import(moduleUrl("../src/lib/delivery-slots.ts", {
+  "@/lib/shop-time": timeUrl,
+  "@/lib/shop-closures": closuresUrl,
+}));
 
 test("UTC text, ISO and explicit offsets identify the same instant", () => {
   const expected = "2026-12-20T16:30:23.000Z";
@@ -40,4 +45,22 @@ test("opening, closing and scheduled slots use Sofia time", () => {
   const next = slots.generateDeliverySlots(now, "09:00", "18:30")[0];
   assert.deepEqual([next.date, next.time], ["2026-12-21", "09:00"]);
   assert.equal(slots.isValidDeliverySlot("2026-12-21", "09:00", now, "09:00", "18:30"), true);
+});
+
+test("closure dates are validated and deduplicated", () => {
+  assert.equal(closures.isClosureDate("2026-02-30"), false);
+  assert.equal(closures.isClosureDate("2028-02-29"), true);
+  assert.deepEqual(closures.parseClosureDates('["2026-12-22","invalid","2026-12-22"]'), ["2026-12-22"]);
+});
+
+test("closed dates block ordering and scheduled slots in Sofia", () => {
+  const closed = ["2026-12-21", "2026-12-22"];
+  const before = new Date("2026-12-20T22:30:00Z");
+  assert.equal(closures.isShopClosedOnDate(before, closed), true);
+  assert.equal(slots.isShopOpenNow(before, "00:00", "23:59", closed), false);
+  assert.deepEqual(slots.generateDeliverySlots(before, "09:00", "00:00", "bg", closed), []);
+  const evening = new Date("2026-12-20T21:59:00Z");
+  const next = slots.generateDeliverySlots(evening, "09:00", "00:00", "bg", closed)[0];
+  assert.deepEqual([next.date, next.time], ["2026-12-23", "09:00"]);
+  assert.equal(slots.isValidDeliverySlot("2026-12-21", "09:00", evening, "09:00", "00:00", closed), false);
 });

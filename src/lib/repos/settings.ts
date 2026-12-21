@@ -9,6 +9,7 @@ export const DEFAULT_SETTINGS = {
   working_hours: "Всеки ден: 09:00 - 00:00",
   opening_time: "09:00",
   closing_time: "00:00",
+  closed_dates_json: "[]",
   min_order_global: "10",
   free_delivery_over: "25",
   delivery_fee_flat: "2.50",

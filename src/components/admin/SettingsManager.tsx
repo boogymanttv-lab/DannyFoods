@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { DEFAULT_SETTINGS } from "@/lib/repos/settings";
 import { ImageUploadField } from "@/components/admin/ImageUploadField";
 import type { Category } from "@/lib/types";
+import { isClosureDate, parseClosureDates } from "@/lib/shop-closures";
 import {
   DAY_LABELS,
   parseBusyHours,
@@ -26,6 +27,10 @@ export function SettingsManager({
   const [settings, setSettings] = useState(initialSettings);
   const [saved, setSaved] = useState(false);
   const [origin, setOrigin] = useState("");
+  const [closureDate, setClosureDate] = useState("");
+  const [closureMessage, setClosureMessage] = useState("");
+  const [saveError, setSaveError] = useState("");
+  const closedDates = parseClosureDates(settings.closed_dates_json);
   const [busyRules, setBusyRules] = useState<BusyHourRule[]>(() =>
     parseBusyHours(initialSettings.busy_hours_json)
   );
@@ -75,13 +80,39 @@ export function SettingsManager({
   }
 
   async function save() {
-    await fetch("/api/admin/settings", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...settings, busy_hours_json: JSON.stringify(busyRules) }),
-    });
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2500);
+    setSaveError("");
+    try {
+      const res = await fetch("/api/admin/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...settings, busy_hours_json: JSON.stringify(busyRules) }),
+      });
+      if (!res.ok) throw new Error();
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2500);
+    } catch {
+      setSaveError("Настройките не бяха запазени. Опитайте отново.");
+    }
+  }
+
+  function changeClosedDates(dates: string[]) {
+    set("closed_dates_json", JSON.stringify([...new Set(dates)].sort()));
+    setClosureMessage("");
+  }
+
+  async function saveClosures() {
+    setClosureMessage("");
+    try {
+      const res = await fetch("/api/admin/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ closed_dates_json: JSON.stringify(closedDates) }),
+      });
+      if (!res.ok) throw new Error();
+      setClosureMessage("Датите са запазени.");
+    } catch {
+      setClosureMessage("Грешка при запазването. Опитайте отново.");
+    }
   }
 
   return (
@@ -177,6 +208,47 @@ export function SettingsManager({
         <Field label="Лого (по желание)">
           <ImageUploadField value={settings.logo_url} onChange={(url) => set("logo_url", url)} />
         </Field>
+      </Section>
+
+      <Section title="Дни без поръчки">
+        <p className="text-xs text-muted">
+          Изберете дати, в които магазинът ще бъде затворен през целия ден по софийско време.
+          На тези дати сайтът няма да приема поръчки за доставка или вземане на място.
+          Датите няма да се предлагат и за предварителни поръчки.
+        </p>
+        <Field label="Дата на затваряне">
+          <input type="date" className="input" value={closureDate}
+            onChange={(e) => setClosureDate(e.target.value)} />
+        </Field>
+        <button type="button" className="rounded-xl border border-border px-4 py-2 text-sm font-semibold"
+          disabled={!isClosureDate(closureDate)}
+          onClick={() => {
+            if (!isClosureDate(closureDate)) return;
+            changeClosedDates([...closedDates, closureDate]);
+            setClosureDate("");
+          }}>
+          Добави дата
+        </button>
+        {closedDates.length === 0 ? (
+          <p className="text-sm text-muted">Няма добавени затворени дни.</p>
+        ) : (
+          <ul className="space-y-2">
+            {closedDates.map((date) => (
+              <li key={date} className="flex items-center justify-between rounded-xl border border-border px-3 py-2 text-sm">
+                <span>{date.split("-").reverse().join(".")}</span>
+                <button type="button" className="text-brand font-semibold"
+                  onClick={() => changeClosedDates(closedDates.filter((d) => d !== date))}>
+                  Премахни
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <button type="button" onClick={saveClosures}
+          className="bg-brand text-white rounded-xl px-4 py-2 text-sm font-bold">
+          Запази затворените дни
+        </button>
+        {closureMessage && <p role="status" className="text-sm">{closureMessage}</p>}
       </Section>
 
       <Section title="Достъп до админ панела">
@@ -527,6 +599,7 @@ export function SettingsManager({
         Запази настройките
       </button>
       {saved && <p className="text-success font-semibold text-sm">Настройките са запазени ✔</p>}
+      {saveError && <p role="alert" className="text-brand text-sm">{saveError}</p>}
 
       <style jsx global>{`
         .input {

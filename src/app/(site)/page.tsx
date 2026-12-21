@@ -8,6 +8,7 @@ import { MenuBrowser } from "@/components/site/MenuBrowser";
 import { PromoShowcase } from "@/components/site/PromoShowcase";
 import { KitchenStatusBadge } from "@/components/site/KitchenStatusBadge";
 import { isShopOpenNow } from "@/lib/delivery-slots";
+import { parseClosureDates } from "@/lib/shop-closures";
 import {
   combineEstimates,
   estimateLabel,
@@ -46,7 +47,7 @@ export default async function HomePage() {
   const products = await localizeProductsDeep(productsRaw, locale);
   const promoCards = await localizePromoCardsDeep(promoCardsRaw, locale);
 
-  const openNow = isShopOpenNow(new Date(), settings.opening_time, settings.closing_time);
+  const openNow = isShopOpenNow(new Date(), settings.opening_time, settings.closing_time, parseClosureDates(settings.closed_dates_json));
   const combinedEstimate = combineEstimates(
     suggestEstimate(parseBusyHours(settings.busy_hours_json)),
     suggestByLoad(await countActiveOrders())

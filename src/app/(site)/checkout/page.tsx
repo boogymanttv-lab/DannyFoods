@@ -78,6 +78,7 @@ export default function CheckoutPage() {
   const [availableSlots, setAvailableSlots] = useState<DeliverySlot[]>([]);
   const [selectedSlotKey, setSelectedSlotKey] = useState("");
   const [shopOpenNow, setShopOpenNow] = useState(true);
+  const [closedToday, setClosedToday] = useState(false);
 
   useEffect(() => {
     const reset = (e: PageTransitionEvent) => {
@@ -88,20 +89,30 @@ export default function CheckoutPage() {
   }, []);
 
   useEffect(() => {
-    fetch("/api/delivery-slots")
+    let active = true;
+    function refresh() {
+      fetch("/api/delivery-slots", { cache: "no-store" })
       .then((r) => r.json())
       .then((d) => {
+        if (!active) return;
         const slots: DeliverySlot[] = d.slots ?? [];
         setAvailableSlots(slots);
-        if (slots.length) setSelectedSlotKey(slotKey(slots[0]));
+        setSelectedSlotKey((previous) =>
+          slots.some((s) => slotKey(s) === previous) ? previous : slots.length ? slotKey(slots[0]) : ""
+        );
         if (!d.isOpenNow) setDeliveryTiming("scheduled");
         setShopOpenNow(Boolean(d.isOpenNow));
+        setClosedToday(Boolean(d.closedToday));
         if (typeof d.deliveryFeeFlat === "number") setDeliveryFeeFlat(d.deliveryFeeFlat);
         if (typeof d.freeDeliveryOver === "number") setFreeDeliveryOver(d.freeDeliveryOver);
         if (typeof d.minOrderGlobal === "number") setMinOrderGlobal(d.minOrderGlobal);
         if (d.pickupAddress) setPickupAddress(d.pickupAddress);
       })
       .catch(() => {});
+    }
+    refresh();
+    const interval = setInterval(refresh, 60_000);
+    return () => { active = false; clearInterval(interval); };
   }, []);
 
   useEffect(() => {
@@ -247,6 +258,7 @@ export default function CheckoutPage() {
 
   async function submitOrder() {
     setSubmitError("");
+    if (closedToday) return;
     if (!phone.trim()) {
       setSubmitError(t("checkout.requiredFieldsError"));
       return;
@@ -347,6 +359,11 @@ export default function CheckoutPage() {
           <CheckoutCancelledNotice />
         </Suspense>
         <h1 className="font-display font-extrabold text-2xl">{t("checkout.title")}</h1>
+        {closedToday && (
+          <p role="status" className="rounded-xl border border-brand/30 bg-brand/5 p-4 text-brand font-semibold">
+            {t("checkout.closedToday")}
+          </p>
+        )}
 
         <div className="bg-surface rounded-2xl border border-border p-2 grid grid-cols-2 gap-2">
           {(
@@ -558,7 +575,7 @@ export default function CheckoutPage() {
 
         <div className="bg-surface rounded-2xl border border-border p-5 space-y-3">
           <h2 className="font-semibold">{t("checkout.deliveryTimeTitle")}</h2>
-          {!shopOpenNow && (
+          {!shopOpenNow && !closedToday && (
             <p className="text-xs text-brand font-semibold">{t("checkout.closedPickTime")}</p>
           )}
           <label
@@ -708,7 +725,7 @@ export default function CheckoutPage() {
 
         <button
           onClick={submitOrder}
-          disabled={submitting}
+          disabled={submitting || closedToday}
           className="w-full bg-brand text-white rounded-xl py-3.5 font-bold hover:bg-brand-dark transition-colors disabled:opacity-60"
         >
           {submitting ? t("checkout.submitting") : t("checkout.submit")}
